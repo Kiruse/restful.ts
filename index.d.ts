@@ -7,19 +7,20 @@ type EndpointPathPart = string | RestResourcePathPart;
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 type Requester = (options: RequestOptions) => Promise<unknown>;
 type Fn<Args extends any[] = any[], R = any> = (...args: Args) => R;
-export type Query = Record<string, string | number | undefined | null>;
+export type Query = Record<string, QueryParam | QueryParam[]>;
+export type QueryParam = string | number | bigint | Date | undefined | null;
 export interface RequestOptions {
     method: Method;
     endpoint: Endpoint;
     body?: unknown;
-    query?: URLSearchParams;
+    query?: Query;
     headers?: Record<string, string>;
     signal?: AbortSignal;
 }
-export type RemainingRequestOptions<Q = Query> = Omit<RequestOptions, 'method' | 'endpoint' | 'body' | 'query'> & (undefined extends Q ? {
-    query?: URLSearchParams | Q;
+export type RemainingRequestOptions<Q extends Query | undefined = Query | undefined> = Omit<RequestOptions, 'method' | 'endpoint' | 'body' | 'query'> & (undefined extends Q ? {
+    query?: Q;
 } : {
-    query: URLSearchParams | Q;
+    query: Q;
 });
 export type RestResource<T> = {
     [id: string | number]: T;
@@ -34,7 +35,7 @@ export type RestApi<T extends RestApiTemplate | RestApiMethodTemplate> = (T exte
     /** An optional morpher which takes the request query and changes it, e.g. adds more
      * parameters depending on the endpoint.
      */
-    [QueryMorphSymbol]?(endpoint: Endpoint, query: URLSearchParams): URLSearchParams;
+    [QueryMorphSymbol]?(endpoint: Endpoint, query: Query): Query;
     /** An optional morpher which takes the request headers and changes them, e.g. adds more
      * headers depending on the endpoint.
      */
@@ -50,7 +51,7 @@ export interface RestApiTemplate {
 export type RestApiMethodTemplate = {
     [M in Method]: (method: M, ...args: any[]) => Promise<any>;
 }[Method];
-export type RestApiMethod<M extends Method, B, Q, R> = M extends 'GET' | 'DELETE' ? (undefined extends Q ? ((method: M, options?: RemainingRequestOptions<Q>) => Promise<R>) : ((method: M, options: RemainingRequestOptions<Q>) => Promise<R>)) : (undefined extends Q ? ((method: M, body: B, options?: RemainingRequestOptions<Q>) => Promise<R>) : ((method: M, body: B, options: RemainingRequestOptions<Q>) => Promise<R>));
+export type RestApiMethod<M extends Method, B, Q extends Query | undefined, R> = M extends 'GET' | 'DELETE' ? (undefined extends Q ? ((method: M, options?: RemainingRequestOptions<Q>) => Promise<R>) : ((method: M, options: RemainingRequestOptions<Q>) => Promise<R>)) : (undefined extends Q ? ((method: M, body: B, options?: RemainingRequestOptions<Q>) => Promise<R>) : ((method: M, body: B, options: RemainingRequestOptions<Q>) => Promise<R>));
 type RestMethodsTemplate = {
     get?(options?: any): any;
     delete?(options?: any): any;
@@ -102,7 +103,7 @@ export interface DefaultRequesterOptions {
      */
     unmarshal?(value: any): any;
     /** Transform the query before it's sent. */
-    transformQuery?(query: URLSearchParams): URLSearchParams;
+    transformQuery?(query: Query): Query;
 }
 export declare function createDefaultRequester({ baseUrl: _baseUrl, headers: baseHeaders, marshal, unmarshal, transformQuery, }: DefaultRequesterOptions): ({ method, endpoint, body, query, headers, }: RequestOptions) => Promise<any>;
 export declare class RestError extends Error {

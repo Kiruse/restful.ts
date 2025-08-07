@@ -39,7 +39,7 @@ app.put('/api/foo/:id/name', (req, res) => {
 });
 
 app.get('/api/bar', (req, res) => {
-  res.json({ id: 1, a: `Foo ${req.query.a}` });
+  res.json({ id: 1, name: `Foo ${req.query.a}` });
 });
 
 app.get('/api/morphing', (req, res) => {

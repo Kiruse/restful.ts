@@ -31,7 +31,7 @@ mockApi.morphing[restful.ResultMorphSymbol] = (endpoint, result: any) => {
   return result.msg;
 };
 mockApi.morphing[restful.QueryMorphSymbol] = (endpoint, query) => {
-  query.set('a', query.get('a')!.toString());
+  query.a = query.a?.toString();
   return query;
 };
 
@@ -51,7 +51,7 @@ test('nesting', async () => {
 });
 
 test('query', async () => {
-  expect(await mockApi.bar('GET', { query: { a: 1 } })).toEqual({ id: 1, a: 'Foo 1' });
+  expect(await mockApi.bar('GET', { query: { a: 1 } })).toEqual({ id: 1, name: 'Foo 1' });
 });
 
 test('morphing', async () => {

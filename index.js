@@ -17,16 +17,17 @@ function restful(request) {
             else {
                 [body, opts] = args;
             }
-            let query = new URLSearchParams();
+            let query = {};
             if (opts?.query) {
-                if (opts.query instanceof URLSearchParams) {
-                    query = opts.query;
+                // FIXME: hackish workaround for TypeScript build error
+                const q = opts.query;
+                if (q instanceof URLSearchParams) {
+                    for (const [key, value] of q) {
+                        query[key] = value;
+                    }
                 }
                 else {
-                    Object.entries(opts.query)
-                        .filter(([_, value]) => value !== null && value !== undefined)
-                        .map(([key, value]) => [key, value.toString()])
-                        .forEach(([key, value]) => query.append(key, value));
+                    query = q;
                 }
             }
             query = target[exports.QueryMorphSymbol] ? target[exports.QueryMorphSymbol](endpoint, query) : query;
@@ -85,11 +86,21 @@ restful.HeaderMorphSymbol = exports.HeaderMorphSymbol;
 restful.ResultMorphSymbol = exports.ResultMorphSymbol;
 restful.isResource = (value) => value instanceof RestResourcePathPart;
 function createDefaultRequester({ baseUrl: _baseUrl, headers: baseHeaders = {}, marshal = (value) => value, unmarshal = (value) => value, transformQuery = (query) => query, }) {
-    return async function ({ method, endpoint, body, query = new URLSearchParams(), headers = {}, }) {
-        query = transformQuery(query);
+    return async function ({ method, endpoint, body, query, headers = {}, }) {
+        query = query && transformQuery(query);
+        const queryString = query
+            ? '?' + Object.entries(query)
+                .map(([key, value]) => {
+                if (Array.isArray(value)) {
+                    return value.map(v => `${key}=${v}`).join('&');
+                }
+                return `${key}=${value}`;
+            })
+                .join('&')
+            : '';
         const baseUrl = typeof _baseUrl === 'function' ? await _baseUrl() : _baseUrl;
         // using `toString()` here because some runtimes apparently don't actually have `query.size`
-        const url = `${baseUrl.replace(/\/$/, '')}/${endpoint.join('/').replace(/^\//, '')}${query.toString() ? `?${query}` : ''}`;
+        const url = `${baseUrl.replace(/\/$/, '')}/${endpoint.join('/').replace(/^\//, '')}${queryString}`;
         const response = await fetch(url, {
             method,
             headers: {

@@ -11,22 +11,23 @@ type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 type Requester = (options: RequestOptions) => Promise<unknown>;
 type Fn<Args extends any[] = any[], R = any> = (...args: Args) => R;
 
-export type Query = Record<string, string | number | undefined | null>;
+export type Query = Record<string, QueryParam | QueryParam[]>;
+export type QueryParam = string | number | bigint | Date | undefined | null;
 
 export interface RequestOptions {
   method: Method;
   endpoint: Endpoint;
   body?: unknown;
-  query?: URLSearchParams;
+  query?: Query;
   headers?: Record<string, string>;
   signal?: AbortSignal;
 }
 
-export type RemainingRequestOptions<Q = Query> =
+export type RemainingRequestOptions<Q extends Query | undefined = Query | undefined> =
   & Omit<RequestOptions, 'method' | 'endpoint' | 'body' | 'query'>
   & (undefined extends Q
-      ? { query?: URLSearchParams | Q }
-      : { query:  URLSearchParams | Q }
+      ? { query?: Q }
+      : { query:  Q }
     );
 
 export type RestResource<T> = {
@@ -51,7 +52,7 @@ export type RestApi<T extends RestApiTemplate | RestApiMethodTemplate> =
           /** An optional morpher which takes the request query and changes it, e.g. adds more
            * parameters depending on the endpoint.
            */
-          [QueryMorphSymbol]?(endpoint: Endpoint, query: URLSearchParams): URLSearchParams;
+          [QueryMorphSymbol]?(endpoint: Endpoint, query: Query): Query;
           /** An optional morpher which takes the request headers and changes them, e.g. adds more
            * headers depending on the endpoint.
            */
@@ -71,7 +72,7 @@ export interface RestApiTemplate {
 export type RestApiMethodTemplate = {
   [M in Method]: (method: M, ...args: any[]) => Promise<any>;
 }[Method];
-export type RestApiMethod<M extends Method, B, Q, R> =
+export type RestApiMethod<M extends Method, B, Q extends Query | undefined, R> =
   M extends 'GET' | 'DELETE'
   ? (undefined extends Q
     ? ((method: M, options?: RemainingRequestOptions<Q>) => Promise<R>)
@@ -128,15 +129,16 @@ export default function restful<T extends RestApiTemplate>(request: Requester): 
         [body, opts] = args;
       }
 
-      let query = new URLSearchParams();
+      let query: Query = {};
       if (opts?.query) {
-        if (opts.query instanceof URLSearchParams) {
-          query = opts.query;
+        // FIXME: hackish workaround for TypeScript build error
+        const q: any = opts.query;
+        if (q instanceof URLSearchParams) {
+          for (const [key, value] of q) {
+            query[key] = value;
+          }
         } else {
-          Object.entries(opts.query)
-            .filter(([_, value]) => value !== null && value !== undefined)
-            .map(([key, value]: [string, any]) => [key, value.toString()] as [string, string])
-            .forEach(([key, value]) => query.append(key, value));
+          query = q;
         }
       }
 
@@ -212,7 +214,7 @@ export interface DefaultRequesterOptions {
    */
   unmarshal?(value: any): any;
   /** Transform the query before it's sent. */
-  transformQuery?(query: URLSearchParams): URLSearchParams;
+  transformQuery?(query: Query): Query;
 }
 
 export function createDefaultRequester({
@@ -226,13 +228,23 @@ export function createDefaultRequester({
     method,
     endpoint,
     body,
-    query = new URLSearchParams(),
+    query,
     headers = {},
   }: RequestOptions): Promise<any> {
-    query = transformQuery(query);
+    query = query && transformQuery(query);
+    const queryString = query
+      ? '?' + Object.entries(query)
+          .map(([key, value]) => {
+            if (Array.isArray(value)) {
+              return value.map(v => `${key}=${v}`).join('&');
+            }
+            return `${key}=${value}`;
+          })
+          .join('&')
+      : '';
     const baseUrl = typeof _baseUrl === 'function' ? await _baseUrl() : _baseUrl;
     // using `toString()` here because some runtimes apparently don't actually have `query.size`
-    const url = `${baseUrl.replace(/\/$/, '')}/${endpoint.join('/').replace(/^\//, '')}${query.toString() ? `?${query}` : ''}`;
+    const url = `${baseUrl.replace(/\/$/, '')}/${endpoint.join('/').replace(/^\//, '')}${queryString}`;
     const response = await fetch(url, {
       method,
       headers: {

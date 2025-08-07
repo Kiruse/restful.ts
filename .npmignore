@@ -3,3 +3,5 @@ bun.lockb
 index.ts
 mock.ts
 test.ts
+tsconfig.build.json
+tsconfig.json

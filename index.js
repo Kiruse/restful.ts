@@ -1,13 +1,10 @@
-"use strict";
-Object.defineProperty(exports, "__esModule", { value: true });
-exports.RestResourcePathPart = exports.RestError = exports.createDefaultRequester = exports.restful = exports.ResultMorphSymbol = exports.HeaderMorphSymbol = exports.QueryMorphSymbol = exports.BodyMorphSymbol = void 0;
 const MetadataSymbol = Symbol('Restful');
-exports.BodyMorphSymbol = Symbol('Restful.BodyMorph');
-exports.QueryMorphSymbol = Symbol('Restful.QueryMorph');
-exports.HeaderMorphSymbol = Symbol('Restful.HeaderMorph');
-exports.ResultMorphSymbol = Symbol('Restful.ResultMorph');
+export const BodyMorphSymbol = Symbol('Restful.BodyMorph');
+export const QueryMorphSymbol = Symbol('Restful.QueryMorph');
+export const HeaderMorphSymbol = Symbol('Restful.HeaderMorph');
+export const ResultMorphSymbol = Symbol('Restful.ResultMorph');
 /** `restful` creates a simple interface to your RESTful web API. */
-function restful(request) {
+export default function restful(request) {
     function createEndpoint(endpoint) {
         const target = async (method, ...args) => {
             let body, headers, opts;
@@ -30,18 +27,18 @@ function restful(request) {
                     query = q;
                 }
             }
-            query = target[exports.QueryMorphSymbol] ? target[exports.QueryMorphSymbol](endpoint, query) : query;
-            headers = target[exports.HeaderMorphSymbol] ? target[exports.HeaderMorphSymbol](endpoint, opts?.headers) : opts?.headers;
+            query = target[QueryMorphSymbol] ? target[QueryMorphSymbol](endpoint, query) : query;
+            headers = target[HeaderMorphSymbol] ? target[HeaderMorphSymbol](endpoint, opts?.headers) : opts?.headers;
             const result = await request({
                 method,
                 endpoint,
-                body: target[exports.BodyMorphSymbol] ? target[exports.BodyMorphSymbol](endpoint, body) : body,
+                body: target[BodyMorphSymbol] ? target[BodyMorphSymbol](endpoint, body) : body,
                 ...opts,
                 headers,
                 query,
             });
-            if (target[exports.ResultMorphSymbol])
-                return target[exports.ResultMorphSymbol](endpoint, result);
+            if (target[ResultMorphSymbol])
+                return target[ResultMorphSymbol](endpoint, result);
             return result;
         };
         return new Proxy(target, {
@@ -60,8 +57,7 @@ function restful(request) {
     root[MetadataSymbol] = { request };
     return root;
 }
-exports.default = restful;
-exports.restful = restful;
+export { restful };
 /** Create a slightly biased but commonly encountered implementation of a RESTful API.
  *
  * The bias includes:
@@ -80,22 +76,19 @@ restful.default = (options) => restful(createDefaultRequester(options));
  * some endpoints.
  */
 restful.retarget = (api) => restful(api[MetadataSymbol].request);
-restful.BodyMorphSymbol = exports.BodyMorphSymbol;
-restful.QueryMorphSymbol = exports.QueryMorphSymbol;
-restful.HeaderMorphSymbol = exports.HeaderMorphSymbol;
-restful.ResultMorphSymbol = exports.ResultMorphSymbol;
+restful.BodyMorphSymbol = BodyMorphSymbol;
+restful.QueryMorphSymbol = QueryMorphSymbol;
+restful.HeaderMorphSymbol = HeaderMorphSymbol;
+restful.ResultMorphSymbol = ResultMorphSymbol;
 restful.isResource = (value) => value instanceof RestResourcePathPart;
-function createDefaultRequester({ baseUrl: _baseUrl, headers: baseHeaders = {}, marshal = (value) => value, unmarshal = (value) => value, transformQuery = (query) => query, }) {
+export function createDefaultRequester({ baseUrl: _baseUrl, headers: baseHeaders = {}, marshal = (value) => value, unmarshal = (value) => value, transformQuery = (query) => query, }) {
     return async function ({ method, endpoint, body, query, headers = {}, }) {
-        query = query && transformQuery(query);
+        query = query && marshal(transformQuery(query));
         const queryString = query
             ? '?' + Object.entries(query)
-                .map(([key, value]) => {
-                if (Array.isArray(value)) {
-                    return value.map(v => `${key}=${v}`).join('&');
-                }
-                return `${key}=${value}`;
-            })
+                .map(([key, value]) => `${key}=` + (Array.isArray(value)
+                ? value.map(v => encodeURIComponent(v?.toString() ?? '')).join(',')
+                : encodeURIComponent(value?.toString() ?? '')))
                 .join('&')
             : '';
         const baseUrl = typeof _baseUrl === 'function' ? await _baseUrl() : _baseUrl;
@@ -115,8 +108,7 @@ function createDefaultRequester({ baseUrl: _baseUrl, headers: baseHeaders = {}, 
         return unmarshal(await response.json());
     };
 }
-exports.createDefaultRequester = createDefaultRequester;
-class RestError extends Error {
+export class RestError extends Error {
     constructor(response, body) {
         super(`${response.url} ${response.status} ${response.statusText}: ${body}`);
         this.response = response;
@@ -124,8 +116,7 @@ class RestError extends Error {
         this.name = 'RestError';
     }
 }
-exports.RestError = RestError;
-class RestResourcePathPart {
+export class RestResourcePathPart {
     constructor(value) {
         this.value = value;
     }
@@ -133,5 +124,4 @@ class RestResourcePathPart {
         return this.value;
     }
 }
-exports.RestResourcePathPart = RestResourcePathPart;
 //# sourceMappingURL=index.js.map

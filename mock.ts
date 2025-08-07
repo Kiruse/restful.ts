@@ -39,11 +39,11 @@ app.put('/api/foo/:id/name', (req, res) => {
 });
 
 app.get('/api/bar', (req, res) => {
-  res.json({ id: 1, name: `Foo ${req.query.a}` });
+  res.json({ id: 1, name: `Foo ${req.query.some_number}` });
 });
 
 app.get('/api/morphing', (req, res) => {
-  res.json({ msg: `Hello, ${req.query.a}!` });
+  res.json({ msg: `Hello, ${req.query.some_big_number}!` });
 });
 
 export const mockServer = app.listen(3034);

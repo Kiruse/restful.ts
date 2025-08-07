@@ -231,15 +231,14 @@ export function createDefaultRequester({
     query,
     headers = {},
   }: RequestOptions): Promise<any> {
-    query = query && transformQuery(query);
+    query = query && marshal(transformQuery(query));
     const queryString = query
       ? '?' + Object.entries(query)
-          .map(([key, value]) => {
-            if (Array.isArray(value)) {
-              return value.map(v => `${key}=${v}`).join('&');
-            }
-            return `${key}=${value}`;
-          })
+          .map(([key, value]) =>
+            `${key}=` + (Array.isArray(value)
+              ? value.map(v => encodeURIComponent(v?.toString() ?? '')).join(',')
+              : encodeURIComponent(value?.toString() ?? ''))
+          )
           .join('&')
       : '';
     const baseUrl = typeof _baseUrl === 'function' ? await _baseUrl() : _baseUrl;

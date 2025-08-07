@@ -1,6 +1,12 @@
+import { extendDefaultMarshaller, RecaseMarshalUnit } from '@kiruse/marshal';
 import { afterAll, expect, test } from 'bun:test';
+import { camelCase, snakeCase } from 'case-anything';
 import restful, { RestApiMethod, RestMethods, RestResource } from './index';
 import { Foo, mockServer } from './mock';
+
+const { marshal, unmarshal } = extendDefaultMarshaller([
+  RecaseMarshalUnit(snakeCase, camelCase),
+]);
 
 type MockApi = {
   'hello-world'(method: 'GET'): Promise<string>;
@@ -15,23 +21,25 @@ type MockApi = {
     }>;
 
   bar: RestMethods<{
-    get(options: { a: number }): Promise<Foo>;
+    get(options: { someNumber: number }): Promise<Foo>;
   }>;
 
   morphing: RestMethods<{
-    get(query: { a: bigint }): Promise<string>;
+    get(query: { someBigNumber: bigint }): Promise<string>;
   }>;
 };
 
 const mockApi = restful.default<MockApi>({
   baseUrl: 'http://localhost:3034/api',
+  marshal,
+  unmarshal,
 });
 
 mockApi.morphing[restful.ResultMorphSymbol] = (endpoint, result: any) => {
   return result.msg;
 };
 mockApi.morphing[restful.QueryMorphSymbol] = (endpoint, query) => {
-  query.a = query.a?.toString();
+  query.someBigNumber = query.someBigNumber?.toString();
   return query;
 };
 
@@ -51,11 +59,11 @@ test('nesting', async () => {
 });
 
 test('query', async () => {
-  expect(await mockApi.bar('GET', { query: { a: 1 } })).toEqual({ id: 1, name: 'Foo 1' });
+  expect(await mockApi.bar('GET', { query: { someNumber: 1 } })).toEqual({ id: 1, name: 'Foo 1' });
 });
 
 test('morphing', async () => {
-  expect(await mockApi.morphing('GET', { query: { a: 1n } })).toBe('Hello, 1!');
+  expect(await mockApi.morphing('GET', { query: { someBigNumber: 1n } })).toBe('Hello, 1!');
 });
 
 test('instance stability', () => {

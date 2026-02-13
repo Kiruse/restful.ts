@@ -1,120 +1,227 @@
 # @kiruse/restful
-`@kiruse/restful` is a simple but powerful & flexible RESTful API client abstraction.
+
+Type-safe RESTful API client abstraction with morphing support.
+
+## Installation
+
+```bash
+npm install @kiruse/restful
+```
 
 ## Usage
-Restful wraps around an arbitrary `Requester`, but to get started quickly with JSON requests & responses you can use `restful.default` like below:
+
+### Basic API Definition
 
 ```typescript
-import { restful, RestError, RestMethods } from '@kiruse/restful';
+import restful, { RestMethods, RestError } from '@kiruse/restful';
 
 interface User {
-  // some user data
   uid: string;
   username: string;
-  // ...
 }
 
 type MyApi = {
-  // Endpoints are defined as methods.
+  // Simple endpoint - call with method name
   greet(method: 'GET'): Promise<string>;
 
-  // You can also define them with the `RestMethods` helper below. It takes an object defining
-  // the 5 supported verbs (get, post, put, patch, delete) and maps them into the appropriate
-  // function signature(s).
-  // This is my preferred style as it takes care of additional things such as request options
-  // and wrapping the result in a Promise.
-  motd: RestMethods<{
-    get(): string;
+  // Using RestMethods helper for cleaner definitions
+  users: RestMethods<{
+    get(): User[];
+    post(body: Omit<User, 'uid'>): User;
   }>;
 
-  // Paths are objects
+  // Nested paths
   v2: {
-    greet: RestMethods<{
-      get(): { message: string };
+    users: RestMethods<{
+      get(): User[];
     }>;
   };
 
-  // Paths can also be endpoints themselves by combining a method with an object like below.
-  foo: RestMethods<{
-    get(): string;
-  }> & {
-    bar: RestMethods<{
-      get(): string;
-    }>;
-  };
-
-  // Resources of the pattern `/user/:id/<nested>`
-  // the pattern below makes `user` itself callable with additional nested routes
+  // Dynamic path segments - user[42] becomes /users/42
   user: RestMethods<{
     post(body: Omit<User, 'uid'>): User;
   }> & {
     [uid: string]: RestMethods<{
-      delete(): boolean;
+      get(): User;
       patch(body: Partial<User>): User;
+      delete(): boolean;
     }>;
   };
-}
+};
 
-const rest = restful.default<MyApi>({
-  baseUrl: 'https://api.example.com/',
+const api = restful.default<MyApi>({
+  baseUrl: 'https://api.example.com',
 });
 
-console.log(await rest.greet()); // eg: Hello, World!
-console.log(await rest.v2.greet()); // eg: Hello, Version 2!
-console.log(await rest.foo('GET')); // eg: Hello, foo!
-console.log(await rest.user('POST', { username: 'foobar' })); // eg: { id: 42, username: 'foobar' }
-console.log(await rest.user[42]('DELETE')); // void - success
+// Simple GET
+await api.greet('GET'); // Promise<string>
 
-// if response not ok (status isn't 2xx) throws `RestError` which has `response: Response` and `body: string` properties
+// List users
+await api.users('GET'); // Promise<User[]>
+
+// Create user
+await api.users('POST', { username: 'alice' }); // Promise<User>
+
+// Get specific user
+await api.user['42']('GET'); // Promise<User>
+
+// Update user
+await api.user['42']('PATCH', { username: 'alice Updated' }); // Promise<User>
+
+// Delete user
+await api.user['42']('DELETE'); // Promise<boolean>
+
+// Error handling
 try {
-  await rest.user[43]('DELETE');
+  await api.user['999']('GET');
 } catch (err) {
   if (err instanceof RestError) {
-    console.error(`${err.response.url} status ${err.response.status}: ${err.body}`);
+    console.log(err.response.status, err.body);
   }
 }
 ```
 
-Evidently, there are two styles in which you can define your API: Objects + Methods style, or `RestApiMethod` style.
+### API Definition Styles
 
-For an example usage, see `test.ts`.
-
-## Morphing
-Endpoints can be morphed. For this purpose, `restful` exposes 4 symbols which can be used to define callbacks on the respective endpoints:
-- `restful.BodyMorphSymbol`: Morph the body before it gets sent to the server. This result will be JSON-stringified.
-- `restful.QueryMorphSymbol`: Morph the query before it gets attached to the URL. Expected to return a `Query`.
-- `restful.HeaderMorphSymbol`: Morph the request headers object before they are sent to the server.
-- `restful.ResultMorphSymbol`: Morph the response result payload after received from the server and JSON-parsed. Expected to return the user-defined result type.
-
-All morphing methods are strictly typed where possible based on your API definition. The result morpher receives the response result as `unknown` in order to require deliberacy in your typing.
-
-**Example:**
+**Method + Object style:**
 ```typescript
-import { restful, RestApiMethod } from '@kiruse/restful';
-
-type MyApi = {
-  foo: RestApiMethod<'GET', never, never, string>;
-}
-
-const baseUrl = 'http://localhost:3000/api';
-const api = restful.default<MyApi>({ baseUrl });
-
-// unwrap the 'msg' property from the result object
-api.foo[restful.ResultMorphSymbol] = (endpoint, result: { msg: string }) => {
-  return result.msg;
+type Api = {
+  users: {
+    get(): Promise<User[]>;
+  };
+  posts: {
+    get(): Promise<Post[]>;
+    post(body: CreatePost): Promise<Post>;
+  };
 };
-
-console.log(await api.foo('GET')); // eg: bar
 ```
 
-The *query* morpher receives parsed `URLSearchParams` and is expected to return `URLSearchParams`. Previously, it received `URLSearchParams | Query | undefined`, which made developing new requesters or morphers needlessly tedious, and was expected to return a `Query`, which potentially wouldn't even support all use-cases.
+**RestMethods helper style:**
+```typescript
+type Api = {
+  users: RestMethods<{
+    get(): User[];
+    post(body: CreateUser): User;
+  }>;
+};
+```
 
-## `restful.default` Configuration
-`restful.default` supports a few configuration options:
+### Morphing
 
-- `baseUrl` - Required. The base URL of your API.
-- `headers` - Optional. Default headers to always include, such as API tokens.
-- `marshal` - Optional. Used like so: `JSON.stringify(marshal(body))`. Can be used to e.g. convert casing or serialize non-DTOs. Defaults to the identity function.
-- `unmarshal` - Optional. When `marshal` is provided, you'll typically also provide `unmarshal` to revert the conversion. Defaults to the identity function.
+Transform requests/responses without changing your API definition:
 
-Beware that `marshal` and `unmarshal` are dangerous functions and you should thoroughly test your implementations.
+```typescript
+import restful, { BodyMorphSymbol, QueryMorphSymbol, HeaderMorphSymbol, ResultMorphSymbol } from '@kiruse/restful';
+
+type Api = {
+  users: RestMethods<{
+    get(): User[];
+  }>;
+};
+
+const api = restful.default<Api>({ baseUrl: 'https://api.example.com' });
+
+// Transform response - unwrap nested data
+api.users[ResultMorphSymbol] = (endpoint, result) => {
+  return result.data; // Response is { data: User[], meta: {...} }
+};
+
+// Add default query params
+api.users[QueryMorphSymbol] = (endpoint, query) => ({
+  ...query,
+  include: 'profile,settings',
+});
+
+// Transform request body
+api.users[BodyMorphSymbol] = (endpoint, body) => ({
+  ...body,
+  _client: 'my-app',
+});
+
+// Add headers
+api.users[HeaderMorphSymbol] = (endpoint, headers) => ({
+  ...headers,
+  'X-Client-Version': '1.0.0',
+});
+```
+
+### Custom Requester
+
+Use a custom HTTP client:
+
+```typescript
+import restful from '@kiruse/restful';
+
+const api = restful<MyApi>(async (options) => {
+  // options: { method, endpoint, body, query, headers, signal }
+  const response = await axios({
+    url: `https://api.example.com/${options.endpoint.join('/')}`,
+    method: options.method,
+    data: options.body,
+    params: options.query,
+    headers: options.headers,
+    signal: options.signal,
+  });
+  return response.data;
+});
+```
+
+### Configuration
+
+`restful.default` options:
+
+```typescript
+restful.default<MyApi>({
+  baseUrl: 'https://api.example.com',
+  
+  // Default headers for all requests
+  headers: {
+    'Authorization': 'Bearer token',
+  },
+
+  // Transform body before sending (called before JSON.stringify)
+  marshal: (body) => /* transform body */,
+
+  // Transform response after JSON.parse
+  unmarshal: (response) => /* transform response */,
+
+  // Transform query parameters
+  transformQuery: (query) => /* transform query */,
+});
+```
+
+## Types
+
+### RestMethods
+
+Helper type for defining REST endpoints:
+
+```typescript
+type UsersApi = RestMethods<{
+  get(): User[];                    // GET - no body
+  get(query: { limit: number }): User[]; // GET with query
+  post(body: CreateUser): User;     // POST with body
+  put(body: UpdateUser): User;      // PUT with body
+  patch(body: Partial<User>): User; // PATCH with body
+  delete(): void;                   // DELETE
+}>;
+```
+
+### RestError
+
+Thrown on non-2xx responses:
+
+```typescript
+try {
+  await api.users('GET');
+} catch (err) {
+  if (err instanceof RestError) {
+    err.response; // Fetch Response object
+    err.body;     // Raw response body as string
+  }
+}
+```
+
+## License
+
+ISC
